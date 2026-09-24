@@ -2991,7 +2991,35 @@ window.removeReceipt = function() {
 window.openReceiptViewer = function(loanId) {
   let r = pendingReceipt;
   if (!r && loanId) { const l = loans.find(x => x.id === loanId); r = l?.receipt; }
-  if (!r || r.removed || !r.data) { toast('⚠️ No receipt available'); return; }
+  if (!r || r.removed) { toast('⚠️ No receipt saved'); return; }
+
+  // Try to recover from localStorage if _local flag set (from previous strip operation)
+  if (r._local && !r.data) {
+    const key = 'ak_img_' + loanId + '_receipt';
+    try {
+      const stored = localStorage.getItem(key);
+      if (stored) { const parsed = JSON.parse(stored); if (parsed?.data) r = parsed; }
+    } catch {}
+  }
+
+  if (!r.data) {
+    // Show re-upload prompt
+    $('receipt-ov-content').innerHTML = `
+      <div style="text-align:center;padding:30px 20px;color:var(--tx1)">
+        <div style="font-size:48px;margin-bottom:16px">⚠️</div>
+        <div style="font-size:16px;font-weight:700;color:var(--g1);margin-bottom:8px">Receipt Not Available</div>
+        <div style="font-size:13px;color:var(--tx2);line-height:1.6;margin-bottom:20px">
+          This receipt was affected by a storage migration.<br/>Please re-upload the receipt by editing this loan.
+        </div>
+        <button onclick="closeReceiptViewer();editLoan('${loanId}')" 
+          style="padding:12px 24px;background:linear-gradient(145deg,var(--g1),var(--g2));color:var(--bg0);border:none;border-radius:var(--rs);font-size:14px;font-weight:700;cursor:pointer">
+          ✏️ Edit Loan to Re-upload
+        </button>
+      </div>`;
+    $('receipt-ov').classList.add('open');
+    return;
+  }
+
   const isPdf = r.type === 'application/pdf';
   $('receipt-ov-content').innerHTML = isPdf
     ? `<iframe class="receipt-ov-pdf" src="${r.data}"></iframe>`
