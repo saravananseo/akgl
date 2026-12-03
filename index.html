@@ -1196,6 +1196,16 @@ html[data-theme="light"] .cust-card { background: linear-gradient(145deg,#fff,#f
       <input type="text" id="si" placeholder="Search loan number…" oninput="onSearchInput()"/>
       <span class="search-x" id="search-clear-btn" onclick="clearSearch()" style="display:none">✕</span>
     </div>
+    <div id="loan-totals" style="display:flex;gap:10px;margin:0 16px 10px">
+      <div style="flex:1;background:var(--glass);border:1px solid var(--bd);border-radius:var(--rs);padding:10px 12px">
+        <div style="font-size:9px;color:var(--tx2);text-transform:uppercase;letter-spacing:.8px">Total Principal</div>
+        <div id="lt-principal" style="font-family:'Manrope',sans-serif;font-size:17px;font-weight:700;color:var(--g1);margin-top:3px">₹0</div>
+      </div>
+      <div style="flex:1;background:var(--glass);border:1px solid var(--bd);border-radius:var(--rs);padding:10px 12px">
+        <div style="font-size:9px;color:var(--tx2);text-transform:uppercase;letter-spacing:.8px">Interest Till Date</div>
+        <div id="lt-interest" style="font-family:'Manrope',sans-serif;font-size:17px;font-weight:700;color:var(--green);margin-top:3px">₹0</div>
+      </div>
+    </div>
     <div id="loan-list"></div>
   </div>
 
@@ -2167,6 +2177,19 @@ function renderLoans() {
       });
       return val80 > 0 && (val80 - due) < 5000;
     });
+  }
+  // Totals for the loans currently shown (respects search + filter)
+  {
+    let tP = 0, tI = 0;
+    list.forEach(l => {
+      tP += l.amount || 0;
+      const rd = l.releaseDate || (l.status === 'Active' ? localDate() : null);
+      const m  = rd ? calcMonths(l.loanDate, rd) : null;
+      if (m !== null) tI += calcInterest(l.amount, l.rate, m);
+    });
+    const tpEl = $('lt-principal'), tiEl = $('lt-interest');
+    if (tpEl) tpEl.textContent = inr(tP);
+    if (tiEl) tiEl.textContent = inr(tI);
   }
   const el = $('loan-list');
 
