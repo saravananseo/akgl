@@ -1191,10 +1191,13 @@ html[data-theme="light"] .cust-card { background: linear-gradient(145deg,#fff,#f
 
   <!-- ══ LOANS PAGE ══ -->
   <div class="pg act" id="pg-loans">
-    <div class="search-inline">
-      <span style="color:var(--tx2);font-size:15px;flex-shrink:0">🔍</span>
-      <input type="text" id="si" placeholder="Search loan number…" oninput="onSearchInput()"/>
-      <span class="search-x" id="search-clear-btn" onclick="clearSearch()" style="display:none">✕</span>
+    <div style="display:flex;align-items:center;gap:8px;margin:12px 16px 8px">
+      <div class="search-inline" style="flex:1;margin:0">
+        <span style="color:var(--tx2);font-size:15px;flex-shrink:0">🔍</span>
+        <input type="text" id="si" placeholder="Search loan number…" oninput="onSearchInput()"/>
+        <span class="search-x" id="search-clear-btn" onclick="clearSearch()" style="display:none">✕</span>
+      </div>
+      <button id="loan-export-btn" onclick="openExport()" style="padding:11px 12px;background:rgba(212,161,42,0.1);border:1px solid var(--bd);border-radius:var(--rs);color:var(--g1);font-size:12px;font-weight:600;font-family:'Inter',sans-serif;cursor:pointer;white-space:nowrap;flex-shrink:0">📤 Export</button>
     </div>
     <div id="loan-totals" style="display:flex;gap:10px;margin:0 16px 10px">
       <div style="flex:1;background:var(--glass);border:1px solid var(--bd);border-radius:var(--rs);padding:10px 12px">
@@ -1278,6 +1281,7 @@ html[data-theme="light"] .cust-card { background: linear-gradient(145deg,#fff,#f
       <div class="stat-box">
         <div class="stat-box-l">Interest Earned</div>
         <div class="stat-box-v gold" id="s-cl-i">₹0</div>
+        <div id="s-cl-i-pct" style="font-size:11px;color:var(--tx2)"></div>
       </div>
     </div>
     <div class="stat-grid" style="margin-bottom:14px">
@@ -1337,6 +1341,39 @@ html[data-theme="light"] .cust-card { background: linear-gradient(145deg,#fff,#f
     </div>
     <div id="cust-list" style="padding-bottom:80px"></div>
   </div>
+
+<!-- EXPORT LOANS SHEET -->
+<div class="sheet-ov" id="export-ov" onclick="sheetOvClick(event,'export-ov')">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-hd">
+      <div class="sheet-title">📤 Export Loans</div>
+      <button class="sheet-close" onclick="closeExport()">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="fg">
+        <label class="fl">Which loans</label>
+        <select class="fi" id="exp-scope" onchange="updateExportCount()">
+          <option value="all">All loans</option>
+          <option value="active">Active loans</option>
+          <option value="closed">Closed loans</option>
+          <option value="overdue">Overdue (over 1 year)</option>
+          <option value="shown">Currently shown on Loans tab</option>
+        </select>
+        <div id="exp-count" style="font-size:11px;color:var(--tx2);margin-top:6px"></div>
+      </div>
+      <div class="fg">
+        <label class="fl">Format</label>
+        <select class="fi" id="exp-format">
+          <option value="xlsx">Excel (.xlsx) — Loans + Items sheets</option>
+          <option value="csv">CSV (.csv) — Loans only</option>
+        </select>
+      </div>
+      <div class="note-box">Includes loan details, customer, interest till date (to release date for closed loans), total due, item weights and values. Receipt and hallmark photos are not exported.</div>
+      <button class="btn-primary" onclick="doExportLoans()">⬇️ Download</button>
+    </div>
+  </div>
+</div>
 
 <!-- BULK WHATSAPP REMINDER OVERLAY -->
 <div class="sheet-ov" id="reminder-ov" onclick="sheetOvClick(event,'reminder-ov')">
@@ -1843,6 +1880,7 @@ const firebaseConfig = {
     'saveCustomer','deleteCustomer','setCustFilter','exportCustomer','exportAllCustomers',
     'openCustDetail','closeCustDetail','custPhotoChosen','custIdFileChosen','openIdImgViewer','openImgViewer',
     'openBulkReminder','closeReminder','markReminderSent',
+    'openExport','closeExport','doExportLoans','updateExportCount',
     'hallmarkPhotoChosen','viewHallmarkPhoto','checkLoanNumDup','onLoanCustChange'];
   window._pendingCalls = [];
   fns.forEach(name => {
@@ -2148,6 +2186,7 @@ window.setStatusFilter = function(status) {
 // ══════════════════════════════════════════
 // RENDER
 // ══════════════════════════════════════════
+let lastShownLoans = [];
 function renderLoans() {
   const q    = ($('si').value || '').toLowerCase();
   let list = loans.filter(l => l.name.toLowerCase().includes(q));
@@ -2179,6 +2218,7 @@ function renderLoans() {
       return val80 > 0 && (val80 - due) < 5000;
     });
   }
+  lastShownLoans = list;
   // Totals for ALL active loans (not affected by search/filter)
   {
     let tP = 0, tI = 0;
@@ -2527,6 +2567,8 @@ function renderStats() {
   $('s-cl-count').textContent  = clLoans.length;
   $('s-cl-p').textContent      = inr(clP);
   $('s-cl-i').textContent      = inr(clI);
+  const clPctEl = $('s-cl-i-pct');
+  if (clPctEl) clPctEl.textContent = clP > 0 ? ((clI / clP) * 100).toFixed(2) + '% of principal' : '';
   $('s-cl-months').textContent = clMC ? (clM / clMC).toFixed(1) : '0';
   $('s-cl-rate').textContent   = clLoans.length ? (clSR / clLoans.length).toFixed(1) + '%' : '0%';
 }
@@ -3476,6 +3518,7 @@ window.sheetOvClick = function(e, id) {
     if (id === 'cust-ov')        closeCustSheet();
     if (id === 'cust-detail-ov') $('cust-detail-ov').classList.remove('open');
     if (id === 'reminder-ov')    closeReminder();
+    if (id === 'export-ov')      closeExport();
   }
 };
 
@@ -3764,10 +3807,12 @@ function applyRole(role){
   if(role==='staff'){
     document.querySelectorAll('.c-del').forEach(el=>el.style.display='none');
     const imp=document.getElementById('nv-import');if(imp)imp.style.display='none';
+    const eb=document.getElementById('loan-export-btn');if(eb)eb.style.display='none';
     if(document.getElementById('pg-stats')?.classList.contains('act'))switchNav('loans');
   } else {
     document.querySelectorAll('.c-del').forEach(el=>el.style.display='flex');
     const imp=document.getElementById('nv-import');if(imp)imp.style.display='';
+    const eb=document.getElementById('loan-export-btn');if(eb)eb.style.display='';
   }
   render();
 }
@@ -4391,6 +4436,148 @@ window.openBulkReminder = function() {
 };
 
 window.closeReminder = function() { $('reminder-ov').classList.remove('open'); };
+
+// ══════════════════════════════════════════
+// LOAN EXPORT
+// ══════════════════════════════════════════
+function exportScopeLoans(scope) {
+  const today = localDate();
+  const age = l => Math.floor((new Date(today + 'T00:00:00') - new Date(l.loanDate + 'T00:00:00')) / 86400000);
+  if (scope === 'active')  return loans.filter(l => l.status === 'Active');
+  if (scope === 'closed')  return loans.filter(l => l.status === 'Closed');
+  if (scope === 'overdue') return loans.filter(l => l.status === 'Active' && age(l) >= 365);
+  if (scope === 'shown')   return lastShownLoans.slice();
+  return loans.slice();
+}
+
+function exportItemValue(it) {
+  let v = parseFloat(it.value) || 0;
+  const wt = parseFloat(it.wt) || 0;
+  if (!v && wt) {
+    const p  = it.purity || '22K';
+    const gf = {'24K':24/22,'22K':1,'18K':18/22,'14K':14/22};
+    const sf = {'Silver 999':1,'Silver 925':0.925,'Silver 800':0.8};
+    v = p.startsWith('Silver') ? Math.round(wt * 105 * (sf[p] ?? 1))
+                               : Math.round(wt * liveGoldRate22K * (gf[p] ?? 1));
+  }
+  return v;
+}
+
+function buildLoanExport(scope) {
+  const today = localDate();
+  const list  = exportScopeLoans(scope);
+  const custMap = {};
+  customers.forEach(c => { custMap[c.id] = c; });
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+
+  // First six headers match the Import screen, so an exported file can be re-imported.
+  const loanCols = ['Loan Number','Loan Date','Release Date','Amount','Interest Rate','Status',
+    'Customer Code','Customer Name','Months','Interest Accrued','Total Due','Overdue (1yr+)',
+    'Items','Net Weight (g)','Gross Weight (g)','Market Value','80% Value','P/L (80%)','Has Receipt'];
+  const itemCols = ['Loan Number','Customer Name','Type','Item','Qty','Gross Wt (g)','Net Wt (g)',
+    'Purity','Value','80% Value','Hallmark Status','HUID','Purity Stamp'];
+
+  const loanRows = [], itemExportRows = [];
+  list.forEach(l => {
+    const c   = custMap[l.custId];
+    const rd  = l.releaseDate || (l.status === 'Active' ? today : null);
+    const m   = rd ? calcMonths(l.loanDate, rd) : null;
+    const interest = m !== null ? calcInterest(l.amount, l.rate, m) : 0;
+    const totalDue = (l.amount || 0) + interest;
+    const days = Math.floor((new Date(today + 'T00:00:00') - new Date(l.loanDate + 'T00:00:00')) / 86400000);
+    const items = l.items || [];
+    let nwt = 0, gwt = 0, val = 0;
+    items.forEach(it => {
+      const v = exportItemValue(it);
+      nwt += parseFloat(it.wt)  || 0;
+      gwt += parseFloat(it.gwt) || 0;
+      val += v;
+      const t = ITEM_TYPES.find(x => x.key === it.type);
+      itemExportRows.push({
+        'Loan Number': l.name, 'Customer Name': c ? c.name : '',
+        'Type': t ? t.label : '', 'Item': it.item || '', 'Qty': it.qty || '',
+        'Gross Wt (g)': it.gwt || '', 'Net Wt (g)': it.wt || '', 'Purity': it.purity || '',
+        'Value': v || '', '80% Value': v ? Math.round(v * 0.8) : '',
+        'Hallmark Status': it.hallmarkStatus || '', 'HUID': it.huid || '', 'Purity Stamp': it.hPurityStamp || ''
+      });
+    });
+    const val80 = Math.round(val * 0.8);
+    loanRows.push({
+      'Loan Number': l.name, 'Loan Date': l.loanDate || '', 'Release Date': l.releaseDate || '',
+      'Amount': l.amount, 'Interest Rate': l.rate, 'Status': l.status,
+      'Customer Code': c ? c.code || '' : '', 'Customer Name': c ? c.name || '' : '',
+      'Months': m !== null ? m : '', 'Interest Accrued': r2(interest), 'Total Due': r2(totalDue),
+      'Overdue (1yr+)': (l.status === 'Active' && days >= 365) ? 'Yes' : 'No',
+      'Items': items.length || '', 'Net Weight (g)': nwt ? r2(nwt) : '', 'Gross Weight (g)': gwt ? r2(gwt) : '',
+      'Market Value': val || '', '80% Value': val80 || '',
+      'P/L (80%)': (l.status === 'Active' && val80) ? r2(val80 - totalDue) : '',
+      'Has Receipt': l.receipt ? 'Yes' : 'No'
+    });
+  });
+  return { loanRows, loanCols, itemExportRows, itemCols };
+}
+
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  let s = String(v);
+  // stop spreadsheet apps treating text like "=SUM(..)" as a formula
+  if (typeof v === 'string' && /^[=+@]|^-(?!\d)/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function rowsToCsv(rows, cols) {
+  return [cols.map(csvCell).join(',')]
+    .concat(rows.map(r => cols.map(c => csvCell(r[c])).join(',')))
+    .join('\r\n');
+}
+
+window.updateExportCount = function() {
+  const n = exportScopeLoans($('exp-scope').value).length;
+  $('exp-count').textContent = n + ' loan' + (n !== 1 ? 's' : '') + ' will be exported';
+};
+
+window.openExport = function() {
+  if (currentRole === 'staff') { toast('⚠️ Export is admin only'); return; }
+  const filtered = statusFilter || (($('si').value || '').trim());
+  $('exp-scope').value = filtered ? 'shown' : 'all';
+  updateExportCount();
+  $('export-ov').classList.add('open');
+};
+window.closeExport = function() { $('export-ov').classList.remove('open'); };
+
+window.doExportLoans = function() {
+  if (currentRole === 'staff') { toast('⚠️ Export is admin only'); return; }
+  const scope = $('exp-scope').value;
+  let fmt = $('exp-format').value;
+  const { loanRows, loanCols, itemExportRows, itemCols } = buildLoanExport(scope);
+  if (!loanRows.length) { toast('⚠️ No loans to export'); return; }
+
+  const base = `loans_${scope}_${localDate()}`;
+  let note = '';
+  if (fmt === 'xlsx' && typeof XLSX === 'undefined') { fmt = 'csv'; note = ' (Excel library unavailable — saved as CSV)'; }
+
+  if (fmt === 'xlsx') {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(loanRows, { header: loanCols });
+    ws['!cols'] = loanCols.map(c => ({ wch: Math.max(12, c.length + 2) }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Loans');
+    if (itemExportRows.length) {
+      const wi = XLSX.utils.json_to_sheet(itemExportRows, { header: itemCols });
+      wi['!cols'] = itemCols.map(c => ({ wch: Math.max(12, c.length + 2) }));
+      XLSX.utils.book_append_sheet(wb, wi, 'Items');
+    }
+    XLSX.writeFile(wb, base + '.xlsx');
+  } else {
+    const blob = new Blob(['\uFEFF' + rowsToCsv(loanRows, loanCols)], { type: 'text/csv;charset=utf-8;' });
+    const url  = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = base + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  closeExport();
+  toast('📤 Exported ' + loanRows.length + ' loan' + (loanRows.length !== 1 ? 's' : '') + note);
+};
+
 
 
 // ── Boot customers ──
